@@ -6,8 +6,14 @@ and no runtime dependencies. Import it as `sha256_manifest`.
 
 ## Install
 
-Before the first alpha is published, install from a local checkout of the
-revision you want to use. GitHub access is required to clone the repository.
+Install the first alpha from PyPI:
+
+```sh
+python -m pip install sha256-manifest==0.0.1a0
+```
+
+For development, install from a local checkout of the revision you want
+to use. GitHub access is required to clone the repository.
 
 ```sh
 git clone https://github.com/sheepfling/sha256-manifest.git
@@ -194,9 +200,8 @@ python -m scripts.ci --python-only
 python -m scripts.ci --quality-only
 ```
 
-Versions derive from Git tags through setuptools-scm. The planned first alpha
+Versions derive from Git tags through setuptools-scm. The first alpha
 tag is `v0.0.1.a0`, normalized to package version `0.0.1a0`.
-No release tag has been created yet.
 
 See the [changelog](CHANGELOG.md) for project history.
 
