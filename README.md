@@ -14,15 +14,17 @@ python -m pip install .
 ```python
 from sha256_manifest import read_manifest, write_manifest
 
-rows = read_manifest("SHA256SUMS")  # list[Entry], in file order
+rows = read_manifest("SHA256SUMS")  # iterator of Entry objects, in file order
 for row in rows:
     print(repr(row.filename), row.digest)
 
-write_manifest("SHA256SUMS.copy", rows)
+write_manifest("SHA256SUMS.copy", read_manifest("SHA256SUMS"))
 ```
 
-Each Entry is a NamedTuple with only filename, digest and mode. The result is an ordinary Python list,
-not a mapping or wrapper. Repeated filenames are retained, even if their digests conflict.
+Each Entry is a frozen dataclass with filename, digest and mode. Both reading
+and parsing yield entries lazily, without requiring a list or mapping.
+Repeated filenames remain separate, including conflicting digests. Use
+`list(read_manifest(path))` if you need a reusable collection.
 It detects NUL-separated records from GNU sha256sum -z automatically, and handles
 LF/CRLF records, GNU filename escaping, and non-UTF-8 filename bytes internally.
 The writer emits LF endings by default, preserves each record's text,
@@ -47,6 +49,9 @@ manifests. Parse errors report the one-based line or NUL record number.
 
 For already-decoded text, use `parse_manifest(text)` and
 `format_manifest(rows)`. The file functions handle decoding and encoding for you.
+The reader pre-scans in bounded chunks to detect the delimiter, then streams records.
+Parse errors surface during iteration; consume the iterator to validate the entire manifest.
+Exhaust it or close it if stopping early. File paths may be strings or `os.PathLike[str]` objects.
 
 ## Find repeated filenames
 
@@ -97,7 +102,7 @@ if result.verified:
 | `missing_file` | The file could not be found.              |
 | `read_error`   | The file could not be read.               |
 
-The result is a NamedTuple containing `status`, `verified`, `expected`, `actual`, `path` and
+The result is a frozen dataclass containing `status`, `verified`, `expected`, `actual`, `path` and
 `message`. The actual digest is absent if the file could not be read.
 Only a passed-in path is opened, never a filename automatically taken from a manifest.
 Malformed digest arguments raise `ManifestError`.
@@ -152,6 +157,10 @@ python -m pip install -e ".[dev]"
 python -m scripts.ci --python-only
 python -m scripts.ci --quality-only
 ```
+
+Versions derive from Git tags through setuptools-scm. The planned first alpha
+tag is `v0.0.1.a0`, normalized to package version `0.0.1a0`.
+No release tag has been created yet.
 
 See the [changelog](CHANGELOG.md) for project history.
 

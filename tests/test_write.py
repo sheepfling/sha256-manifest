@@ -33,7 +33,7 @@ def encoded(rows: Iterable[Entry]) -> bytes:
 
 def roundtrip(rows: list[Entry]) -> None:
     expected = [Entry(e.filename, e.digest.lower(), e.mode) for e in rows]
-    assert parse_manifest(encoded(rows).decode("utf-8", "surrogateescape")) == expected
+    assert list(parse_manifest(encoded(rows).decode("utf-8", "surrogateescape"))) == expected
 
 
 @pytest.mark.parametrize(
@@ -85,7 +85,7 @@ def test_verify_uses_hash_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
 
 def test_entry_default_mode() -> None:
     assert Entry("file", A).mode is Mode.TEXT
-    assert parse_manifest(f"SHA256 (file) = {A}") == [Entry("file", A, None)]
+    assert list(parse_manifest(f"SHA256 (file) = {A}")) == [Entry("file", A, None)]
 
 
 def test_format_empty() -> None:
@@ -99,7 +99,7 @@ def test_generator_duplicates_and_normalization() -> None:
         Entry("z", A, None),
         Entry("z", A.upper(), Mode.BINARY),
     ]
-    rows = parse_manifest(format_manifest(entry for entry in source))
+    rows = list(parse_manifest(format_manifest(entry for entry in source)))
     assert rows == [
         Entry("z", A),
         Entry("a", B, Mode.BINARY),
@@ -132,7 +132,7 @@ def test_format_validation(entry: Entry, message: str) -> None:
 
 
 def test_uppercase_and_conflicting_duplicates_preserved() -> None:
-    rows = parse_manifest(f"# h\n{A.upper()}  f\n\n{B}  f\n")
+    rows = list(parse_manifest(f"# h\n{A.upper()}  f\n\n{B}  f\n"))
     assert duplicate_filenames(rows) == {"f": [Entry("f", A), Entry("f", B)]}
     roundtrip(rows)
 
@@ -193,7 +193,7 @@ def test_static_format() -> None:
 @pytest.mark.parametrize("index", range(3), ids=["default", "binary", "tag"])
 def test_format_static_fixtures(index: int) -> None:
     fixtures = json.loads(FIXTURES.read_text(encoding="ascii"))
-    manifest = parse_manifest(bytes.fromhex(fixtures[index]["manifest_hex"]).decode("utf-8", "surrogateescape"))
+    manifest = list(parse_manifest(bytes.fromhex(fixtures[index]["manifest_hex"]).decode("utf-8", "surrogateescape")))
     reference = fixtures[index]
     assert encoded(manifest) == bytes.fromhex(reference["manifest_hex"])
     roundtrip(manifest)

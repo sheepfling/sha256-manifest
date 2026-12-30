@@ -2,60 +2,73 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Generator, Iterable, Iterator
+from io import TextIOWrapper
+from os import PathLike
 from pathlib import Path
+from typing import Final
 
-from sha256_manifest._records import BACKSLASH, Entry, Mode, normalize_entry, parse_line
+from sha256_manifest._records import Entry, format_entry, parse_line
 from sha256_manifest.errors import ManifestError
 
-
-def parse_manifest(text: str) -> list[Entry]:
-    """Parse newline or NUL-delimited GNU records in order, preserving duplicates."""
-    if text.startswith("\ufeff"):
-        raise ManifestError(1, "unexpected byte order mark at start of manifest")
-    if "\x00" in text:
-        records = text.split("\x00")
-        if records.pop():
-            raise ManifestError(len(records) + 1, "NUL-delimited manifest is missing the final NUL terminator")
-        return [parse_line(record, number, zero=True) for number, record in enumerate(records, start=1)]
-
-    rows: list[Entry] = []
-    for number, raw in enumerate(text.split("\n"), start=1):
-        line = raw.removesuffix("\r")
-        if line and not line.startswith("#"):
-            rows.append(parse_line(line, number))
-    return rows
+_READ_CHUNK_SIZE: Final = 64 * 1024
 
 
-def read_manifest(path: str | Path) -> list[Entry]:
-    """Read a GNU manifest and detect newline or NUL separators automatically."""
-    return parse_manifest(Path(path).read_bytes().decode("utf-8", "surrogateescape"))
+def _split_records(chunks: Iterable[str], delimiter: str) -> Iterator[tuple[str, bool]]:
+    """Yield each record and whether it ended with a delimiter, buffering only one record."""
+    pending: list[str] = []
+    for chunk in chunks:
+        start = 0
+        while (end := chunk.find(delimiter, start)) != -1:
+            pending.append(chunk[start:end])
+            yield "".join(pending), True
+            pending.clear()
+            start = end + 1
+        if start < len(chunk):
+            pending.append(chunk[start:])
+    if pending:
+        yield "".join(pending), False
+
+
+def _parse_records(chunks: Iterable[str], *, zero: bool) -> Iterator[Entry]:
+    delimiter = "\x00" if zero else "\n"
+    for number, (record, terminated) in enumerate(_split_records(chunks, delimiter), start=1):
+        if number == 1 and record.startswith("\ufeff"):
+            raise ManifestError(1, "unexpected byte order mark at start of manifest")
+        if zero:
+            if not terminated:
+                raise ManifestError(number, "NUL-delimited manifest is missing the final NUL terminator")
+            yield parse_line(record, number, zero=True)
+        else:
+            line = record.removesuffix("\r")
+            if line and not line.startswith("#"):
+                yield parse_line(line, number)
+
+
+def parse_manifest(text: str) -> Iterator[Entry]:
+    """Yield validated GNU records in order, detecting NUL delimiters automatically."""
+    yield from _parse_records((text,), zero="\x00" in text)
+
+
+def read_manifest(path: str | PathLike[str]) -> Generator[Entry, None, None]:
+    """Yield records from a file after a bounded-memory pre-scan for NUL separators.
+
+    The file is opened on first iteration and closed on exhaustion, error or close.
+    The pre-scan keeps newline and NUL-delimited format detection unambiguous.
+    """
+    with open(path, "rb") as stream:
+        zero = any(b"\x00" in chunk for chunk in iter(lambda: stream.read(_READ_CHUNK_SIZE), b""))
+        stream.seek(0)
+        with TextIOWrapper(stream, encoding="utf-8", errors="surrogateescape", newline="") as reader:
+            yield from _parse_records(iter(lambda: reader.read(_READ_CHUNK_SIZE), ""), zero=zero)
 
 
 def format_manifest(entries: Iterable[Entry], *, zero: bool = False) -> str:
     """Format GNU rows, using literal filenames and NUL separators when zero is true."""
-    lines: list[str] = []
-    terminator = "\x00" if zero else "\n"
-    for row in entries:
-        entry = normalize_entry(row)
-        name = entry.filename
-        prefix = ""
-        if not zero and (BACKSLASH in name or "\n" in name or "\r" in name):
-            prefix = BACKSLASH
-            name = (
-                name.replace(BACKSLASH, BACKSLASH + BACKSLASH)
-                .replace("\n", BACKSLASH + "n")
-                .replace("\r", BACKSLASH + "r")
-            )
-        if entry.mode is None:
-            lines.append(f"{prefix}SHA256 ({name}) = {entry.digest}{terminator}")
-        else:
-            marker = "*" if entry.mode is Mode.BINARY else " "
-            lines.append(f"{prefix}{entry.digest} {marker}{name}{terminator}")
-    return "".join(lines)
+    return "".join(format_entry(entry, zero=zero) for entry in entries)
 
 
-def write_manifest(path: str | Path, entries: Iterable[Entry], *, zero: bool = False) -> None:
+def write_manifest(path: str | PathLike[str], entries: Iterable[Entry], *, zero: bool = False) -> None:
     """Write newline-delimited GNU records, or NUL-delimited records with zero=True."""
     Path(path).write_bytes(format_manifest(entries, zero=zero).encode("utf-8", "surrogateescape"))
 

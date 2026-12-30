@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import hmac
+from dataclasses import dataclass
 from enum import StrEnum
+from os import PathLike
 from pathlib import Path
-from typing import NamedTuple
 
 from sha256_manifest._hashing import DEFAULT_CHUNK_SIZE, hash_file
 from sha256_manifest._records import validate_digest
@@ -20,7 +21,8 @@ class VerificationStatus(StrEnum):
     READ_ERROR = "read_error"
 
 
-class VerificationResult(NamedTuple):
+@dataclass(frozen=True, slots=True)
+class VerificationResult:
     """Verification outcome, expected and observed digest, and readable message."""
 
     status: VerificationStatus
@@ -43,7 +45,9 @@ class VerificationResult(NamedTuple):
         return self.message
 
 
-def verify_file(path: str | Path, expected_digest: str, *, chunk_size: int = DEFAULT_CHUNK_SIZE) -> VerificationResult:
+def verify_file(
+    path: str | PathLike[str], expected_digest: str, *, chunk_size: int = DEFAULT_CHUNK_SIZE
+) -> VerificationResult:
     """Compare a file to a valid digest without raising for ordinary verification failures."""
     expected = validate_digest(expected_digest)
     candidate = Path(path)

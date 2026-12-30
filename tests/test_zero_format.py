@@ -34,7 +34,7 @@ def test_zero_format_read_and_write_literal_filenames(tmp_path: Path) -> None:
     )
     source = tmp_path / "SHA256SUMS"
     source.write_bytes(raw)
-    rows = read_manifest(source)
+    rows = list(read_manifest(source))
     expected = [
         Entry("a\\n\r\n\udcff", A, Mode.TEXT),
         Entry("a\\n\r\n\udcff", B, Mode.BINARY),
@@ -45,8 +45,8 @@ def test_zero_format_read_and_write_literal_filenames(tmp_path: Path) -> None:
     output = tmp_path / "copy"
     write_manifest(output, rows, zero=True)
     assert output.read_bytes() == raw
-    assert read_manifest(output) == rows
-    assert parse_manifest(format_manifest(rows)) == rows
+    assert list(read_manifest(output)) == rows
+    assert list(parse_manifest(format_manifest(rows))) == rows
 
 
 @pytest.mark.parametrize("mode", [Mode.TEXT, Mode.BINARY, None])
@@ -55,7 +55,7 @@ def test_zero_format_read_and_write_literal_filenames(tmp_path: Path) -> None:
 )
 def test_zero_roundtrip(name: str, mode: Mode | None) -> None:
     row = Entry(name, A, mode)
-    assert parse_manifest(format_manifest([row], zero=True)) == [row]
+    assert list(parse_manifest(format_manifest([row], zero=True))) == [row]
 
 
 @pytest.mark.parametrize(
@@ -75,7 +75,7 @@ def test_zero_roundtrip(name: str, mode: Mode | None) -> None:
 )
 def test_zero_bad_record(text: str, number: int, message: str) -> None:
     with pytest.raises(ManifestError, match=message) as info:
-        parse_manifest(text)
+        list(parse_manifest(text))
     assert info.value.line == number
 
 
@@ -83,7 +83,7 @@ def test_zero_empty_and_invalid_filename(tmp_path: Path) -> None:
     output = tmp_path / "SHA256SUMS"
     write_manifest(output, [], zero=True)
     assert output.read_bytes() == b""
-    assert read_manifest(output) == []
+    assert list(read_manifest(output)) == []
     with pytest.raises(ManifestError, match="NUL"):
         write_manifest(output, [Entry("bad\x00name", A)], zero=True)
     assert output.read_bytes() == b""
@@ -100,6 +100,6 @@ def test_real_gnu_zero_format(gnu: str, tmp_path: Path, args: list[str], mode: M
     expected = [Entry(name, A, mode) for name in names]
     path = tmp_path / "SHA256SUMS"
     path.write_bytes(output)
-    assert read_manifest(path) == expected
+    assert list(read_manifest(path)) == expected
     write_manifest(path, expected, zero=True)
     assert path.read_bytes() == output

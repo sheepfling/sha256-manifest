@@ -85,7 +85,7 @@ def test_gnu_individual(gnu: str, tmp_path: Path, args: list[str], mode: Mode | 
         pytest.skip("these filename cases are POSIX-specific")
     create(tmp_path, name, required=True)
     output = run(gnu, tmp_path, args, [name])
-    manifest = parse_manifest(output.decode("utf-8", "surrogateescape"))
+    manifest = list(parse_manifest(output.decode("utf-8", "surrogateescape")))
     assert manifest == expected([name], mode)
     assert verify_file(tmp_path / name, hashlib.sha256(content(name)).hexdigest())
 
@@ -96,7 +96,7 @@ def test_gnu_combined(gnu: str, tmp_path: Path, args: list[str], mode: Mode | No
         pytest.skip("these filename cases are POSIX-specific")
     names = [name for name in NAMES + NON_UTF8 if create(tmp_path, name, required=name not in NON_UTF8)]
     output = run(gnu, tmp_path, args, names)
-    manifest = parse_manifest(output.decode("utf-8", "surrogateescape"))
+    manifest = list(parse_manifest(output.decode("utf-8", "surrogateescape")))
     assert manifest == expected(names, mode)
     assert [entry.filename for entry in manifest] == names
     for name in names:
@@ -110,7 +110,7 @@ def test_gnu_mixed_formats(gnu: str, tmp_path: Path) -> None:
     for name in names:
         create(tmp_path, name, required=True)
     output = b"".join(run(gnu, tmp_path, args, names) for args, _ in FORMATS)
-    manifest = parse_manifest(output.decode("utf-8", "surrogateescape"))
+    manifest = list(parse_manifest(output.decode("utf-8", "surrogateescape")))
     assert manifest == [e for _, mode in FORMATS for e in expected(names, mode)]
     assert len(manifest) == 3 * len(names)
     assert all(len(rows) == 3 for rows in duplicate_filenames(manifest).values())
@@ -124,7 +124,7 @@ def test_static_fixtures(index: int, tmp_path: Path) -> None:
     mode = {"default": Mode.TEXT, "-b": Mode.BINARY, "--tag": None}[fixture["format"]]
     text = bytes.fromhex(fixture["manifest_hex"]).decode("utf-8", "surrogateescape")
     names: list[str] = fixture["filenames"]
-    manifest = parse_manifest(text)
+    manifest = list(parse_manifest(text))
     assert names == NAMES + NON_UTF8
     assert manifest == expected(names, mode)
     assert {entry.filename: entry.digest for entry in manifest} == {
@@ -132,7 +132,7 @@ def test_static_fixtures(index: int, tmp_path: Path) -> None:
     }
 
     crlf = b"\r\n".join(bytes.fromhex(fixture["manifest_hex"]).split(b"\n"))
-    assert parse_manifest(crlf.decode("utf-8", "surrogateescape")) == manifest
+    assert list(parse_manifest(crlf.decode("utf-8", "surrogateescape"))) == manifest
 
     sample = tmp_path / "sample"
     sample.write_bytes(content(names[-1]))

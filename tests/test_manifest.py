@@ -5,6 +5,7 @@ import copy
 import hashlib
 import io
 import pickle
+from dataclasses import FrozenInstanceError
 from pathlib import Path
 from typing import Any
 
@@ -27,7 +28,7 @@ BS = "\\"
 
 
 def names_from(text: str) -> list[str]:
-    return [entry.filename for entry in parse_manifest(text)]
+    return [entry.filename for entry in list(parse_manifest(text))]
 
 
 def standard(name: str, digest: str = A, marker: str = " ") -> str:
@@ -64,7 +65,7 @@ VALID_LINES = [
 
 @pytest.mark.parametrize(("line", "entry"), VALID_LINES, ids=[ascii(line) for line, _ in VALID_LINES])
 def test_valid_lines(line: str, entry: Entry) -> None:
-    assert parse_manifest(line) == [entry]
+    assert list(parse_manifest(line)) == [entry]
 
 
 @pytest.mark.parametrize("char", ["\r", "\u2028", "\u2029", "\x85", "\x0c", "\x0b", "\x1c", "\t", "\ufeff"])
@@ -76,7 +77,7 @@ def test_other_separators_are_part_of_filename(char: str) -> None:
 
 @pytest.mark.parametrize("text", ["", "\n", "\r\n", "# comment", "\n# one\r\n\n#two\n"])
 def test_empty_manifest(text: str) -> None:
-    assert parse_manifest(text) == []
+    assert list(parse_manifest(text)) == []
 
 
 def test_comments_blanks_and_mixed_endings() -> None:
@@ -96,7 +97,7 @@ def test_file_read_without_newline_translation(tmp_path: Path) -> None:
     raw = (standard("a\rb") + "\n").encode() + A.encode() + b"  \xff.txt\n"
     path = tmp_path / "SHA256SUMS"
     path.write_bytes(raw)
-    assert [row.filename for row in read_manifest(path)] == ["a\rb", "\udcff.txt"]
+    assert [row.filename for row in list(read_manifest(path))] == ["a\rb", "\udcff.txt"]
 
 
 BAD_DIGESTS = [
@@ -158,7 +159,7 @@ def test_errors_report_exact_line(line: str, message: str, ending: str) -> None:
     prefix = ["# header", standard("good"), "", tag("other")]
     text = ending.join([*prefix, line, standard("after")])
     with pytest.raises(ManifestError) as info:
-        parse_manifest(text)
+        list(parse_manifest(text))
     assert info.value.line == 5
     assert str(info.value).startswith("line 5: ")
     assert message in str(info.value)
@@ -177,7 +178,7 @@ def test_errors_report_exact_line(line: str, message: str, ending: str) -> None:
 )
 def test_bom_is_rejected(text: str, line: int) -> None:
     with pytest.raises(ManifestError) as info:
-        parse_manifest(text)
+        list(parse_manifest(text))
     assert info.value.line == line
 
 
@@ -186,7 +187,7 @@ def test_bom_is_rejected(text: str, line: int) -> None:
     [standard("file"), standard("file", A.upper(), "*"), tag("file"), BS + tag("file")],
 )
 def test_identical_duplicates_are_kept(repeat: str) -> None:
-    rows = parse_manifest("\n".join([standard("z"), standard("file"), repeat, tag("file")]))
+    rows = list(parse_manifest("\n".join([standard("z"), standard("file"), repeat, tag("file")])))
     assert [entry.filename for entry in rows] == ["z", "file", "file", "file"]
     assert duplicate_filenames(rows) == {"file": rows[1:]}
     assert all(entry.digest == A for entry in rows)
@@ -203,7 +204,7 @@ def test_identical_duplicates_are_kept(repeat: str) -> None:
 def test_conflicting_duplicates(conflict: str) -> None:
     first = BS + standard("fi" + BS + "n")
     text = "\n".join([standard("other"), first, first, "# comment", conflict])
-    rows = parse_manifest(text)
+    rows = list(parse_manifest(text))
     assert len(rows) == 4
     duplicates = duplicate_filenames(rows)
     assert [entry.digest for entry in duplicates["fi\n"]] == [A, A, B]
@@ -211,7 +212,7 @@ def test_conflicting_duplicates(conflict: str) -> None:
 
 def test_conflict_after_escape_decoding() -> None:
     text = standard("a" + BS + "b") + "\n" + BS + tag("a" + BS + BS + "b", B)
-    rows = parse_manifest(text)
+    rows = list(parse_manifest(text))
     assert [entry.digest for entry in duplicate_filenames(rows)["a" + BS + "b"]] == [A, B]
 
 
@@ -231,7 +232,7 @@ def test_error_messages_use_repr() -> None:
     ]
     for case, untrusted in cases:
         with pytest.raises(ManifestError) as info:
-            parse_manifest(case)
+            list(parse_manifest(case))
         message = str(info.value)
         assert repr(untrusted) in message
         assert "\r" not in message
@@ -240,7 +241,7 @@ def test_error_messages_use_repr() -> None:
 
 @pytest.mark.parametrize("line", [standard("file"), standard("file", marker="*"), tag("file")])
 def test_verify_success_and_mismatch(tmp_path: Path, line: str) -> None:
-    row = parse_manifest(line)[0]
+    row = next(parse_manifest(line))
     path = tmp_path / "different-name"
     path.write_bytes(b"abc")
     assert verify_file(path, row.digest)
@@ -277,7 +278,7 @@ def test_invalid_digest_does_not_open_file(tmp_path: Path, monkeypatch: pytest.M
 
 
 def test_verify_opens_only_given_path_in_binary(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    row = parse_manifest(standard("../from-manifest"))[0]
+    row = next(parse_manifest(standard("../from-manifest")))
     path = tmp_path / "downloaded"
     path.write_bytes(b"abc")
     real_open = builtins.open
@@ -293,13 +294,11 @@ def test_verify_opens_only_given_path_in_binary(tmp_path: Path, monkeypatch: pyt
 
 
 def test_entry_value_type() -> None:
-    rows = parse_manifest(standard("file") + "\n" + tag("file"))
+    rows = list(parse_manifest(standard("file") + "\n" + tag("file")))
     entry = rows[0]
-    with pytest.raises(AttributeError):
+    with pytest.raises(FrozenInstanceError):
         entry.digest = B  # pyright: ignore[reportAttributeAccessIssue]
-    name, digest, mode = entry
-    assert (name, digest, mode) == ("file", A, Mode.TEXT)
-    assert entry == ("file", A, Mode.TEXT)
+    assert (entry.filename, entry.digest, entry.mode) == ("file", A, Mode.TEXT)
     assert hash(entry) == hash(Entry("file", A, Mode.TEXT))
     loaded: list[Entry] = pickle.loads(pickle.dumps(rows))
     assert loaded == rows
