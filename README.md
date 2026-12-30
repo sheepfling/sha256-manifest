@@ -21,7 +21,7 @@ for row in rows:
 write_manifest("SHA256SUMS.copy", rows)
 ```
 
-Each Entry has only filename, digest and mode. The result is an ordinary Python list,
+Each Entry is a NamedTuple with only filename, digest and mode. The result is an ordinary Python list,
 not a mapping or wrapper. Repeated filenames are retained, even if their digests conflict.
 It handles LF and CRLF records, GNU filename escaping, and non-UTF-8 filename
 bytes internally. The writer emits LF endings, preserves each record's text,
@@ -80,7 +80,7 @@ if result.verified:
 | `missing_file` | The file could not be found.              |
 | `read_error`   | The file could not be read.               |
 
-The result contains `status`, `verified`, `expected`, `actual`, `path` and
+The result is a NamedTuple containing `status`, `verified`, `expected`, `actual`, `path` and
 `message`. The actual digest is absent if the file could not be read.
 Only a passed-in path is opened, never a filename automatically taken from a manifest.
 Malformed digest arguments raise `ManifestError`.

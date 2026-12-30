@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import hmac
-from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
+from typing import NamedTuple
 
 from sha256_manifest._hashing import DEFAULT_CHUNK_SIZE, hash_file
 from sha256_manifest._records import validate_digest
@@ -20,8 +20,7 @@ class VerificationStatus(StrEnum):
     READ_ERROR = "read_error"
 
 
-@dataclass(frozen=True, slots=True)
-class VerificationResult:
+class VerificationResult(NamedTuple):
     """Verification outcome, expected and observed digest, and readable message."""
 
     status: VerificationStatus

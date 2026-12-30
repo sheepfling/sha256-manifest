@@ -104,6 +104,7 @@ def test_verification_results(tmp_path: Path) -> None:
     assert ok.verified and ok
     assert ok.status is VerificationStatus.VERIFIED
     assert ok.expected == ok.actual == A
+    assert tuple(ok) == (ok.status, path, A, A, ok.message)
     assert str(ok).startswith("Verified:")
 
     mismatch = verify_file(path, B)

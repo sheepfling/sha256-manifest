@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
 from enum import Enum
 from types import MappingProxyType
-from typing import Final
+from typing import Final, NamedTuple
 
 from sha256_manifest.errors import ManifestError
 
@@ -28,8 +27,7 @@ class Mode(Enum):
     BINARY = "*"
 
 
-@dataclass(frozen=True, slots=True)
-class Entry:
+class Entry(NamedTuple):
     """One manifest record; mode is None for --tag records."""
 
     filename: str
@@ -93,4 +91,4 @@ def normalize_entry(entry: Entry, line: int | None = None) -> Entry:
         raise ManifestError(line, "empty filename")
     if "\x00" in filename:
         raise ManifestError(line, f"NUL character in filename {filename!r}")
-    return entry if digest == entry.digest else replace(entry, digest=digest)
+    return entry if digest == entry.digest else Entry(filename, digest, entry.mode)

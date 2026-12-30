@@ -5,7 +5,6 @@ import copy
 import hashlib
 import io
 import pickle
-from dataclasses import FrozenInstanceError
 from pathlib import Path
 from typing import Any
 
@@ -300,8 +299,11 @@ def test_verify_opens_only_given_path_in_binary(tmp_path: Path, monkeypatch: pyt
 def test_entry_value_type() -> None:
     rows = parse_manifest(standard("file") + "\n" + tag("file"))
     entry = rows[0]
-    with pytest.raises(FrozenInstanceError):
+    with pytest.raises(AttributeError):
         entry.digest = B  # pyright: ignore[reportAttributeAccessIssue]
+    name, digest, mode = entry
+    assert (name, digest, mode) == ("file", A, Mode.TEXT)
+    assert entry == ("file", A, Mode.TEXT)
     assert hash(entry) == hash(Entry("file", A, Mode.TEXT))
     loaded: list[Entry] = pickle.loads(pickle.dumps(rows))
     assert loaded == rows

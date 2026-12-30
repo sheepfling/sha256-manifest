@@ -8,3 +8,4 @@ See the [README](README.md) for usage and development commands.
 - Align packaging, typing, formatting, coverage and CI with yaml-compose.
 - Provide ordered row-list file I/O, explicit duplicate reporting, bounded hashing, and result-based verification.
 - Remove the unreleased Manifest wrapper and builder; the public API uses lists of Entry records.
+- Use NamedTuple for entry and verification record types.
