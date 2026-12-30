@@ -1,12 +1,43 @@
 # sha256-manifest
 
 Parse and write GNU `SHA256SUMS` manifests, hash files, and verify files against manifests.
-Install the `sha256-manifest` distribution and import `sha256_manifest`.
-Requires Python 3.11 or later and has no runtime dependencies.
+A typed Python library for GNU checksum files, requiring Python 3.11 or later
+and no runtime dependencies. Import it as `sha256_manifest`.
+
+## Install
+
+Before the first alpha is published, install from a local checkout of the
+revision you want to use. GitHub access is required to clone the repository.
 
 ```sh
-# Install from a local checkout
+git clone https://github.com/sheepfling/sha256-manifest.git
+cd sha256-manifest
 python -m pip install .
+```
+
+## Quick start
+
+Create a sample file, hash it, write its manifest, read the record back, and
+verify the file. This example uses a temporary directory so it does not
+overwrite any existing files.
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from sha256_manifest import Entry, hash_file, read_manifest, verify_file, write_manifest
+
+with TemporaryDirectory() as directory:
+    file = Path(directory) / "hello.txt"
+    file.write_bytes(b"hello\n")
+    manifest = file.with_name("SHA256SUMS")
+    write_manifest(manifest, [Entry(file.name, hash_file(file))])
+
+    row, = read_manifest(manifest)
+    result = verify_file(file, row.digest)
+    if not result.verified:
+        raise SystemExit(result.message)
+    print(result.message)  # Verified: ...
 ```
 
 ## Read and write a manifest
@@ -30,6 +61,8 @@ LF/CRLF records, GNU filename escaping, and non-UTF-8 filename bytes internally.
 The writer emits LF endings by default, preserves each record's text,
 binary or tagged layout, and normalizes hexadecimal digits to lowercase.
 Comments and blank lines are not rows and are not written back.
+**Writing replaces an existing destination file.** Use a new path unless
+you intend to overwrite it; writing is not an atomic replacement.
 
 ### NUL-terminated manifests
 
@@ -50,8 +83,9 @@ manifests. Parse errors report the one-based line or NUL record number.
 For already-decoded text, use `parse_manifest(text)` and
 `format_manifest(rows)`. The file functions handle decoding and encoding for you.
 The reader pre-scans in bounded chunks to detect the delimiter, then streams records.
-Parse errors surface during iteration; consume the iterator to validate the entire manifest.
-Exhaust it or close it if stopping early. File paths may be strings or `os.PathLike[str]` objects.
+Iterators are single-use; parse errors surface during iteration, so consume
+the entire iterator to validate a manifest. Exhaust the reader or call
+`rows.close()` when stopping early. File paths may be strings or `os.PathLike[str]` objects.
 
 ## Find repeated filenames
 
@@ -90,9 +124,9 @@ if len({row.digest for row in matches}) != 1:
     raise ValueError("Missing or conflicting checksum")
 
 result = verify_file("release.tar.gz", matches[0].digest)
+if not result.verified:
+    raise SystemExit(result.message)
 print(result.message)
-if result.verified:
-    print("The raw file bytes match.")
 ```
 
 | Status         | Meaning                                   |
@@ -103,7 +137,9 @@ if result.verified:
 | `read_error`   | The file could not be read.               |
 
 The result is a frozen dataclass containing `status`, `verified`, `expected`, `actual`, `path` and
-`message`. The actual digest is absent if the file could not be read.
+`message`. Ordinary verification failures return a result rather than raising. Always check
+`result.verified` before accepting a file; `bool(result)` is also true only on success.
+The actual digest is absent if the file could not be read.
 Only a passed-in path is opened, never a filename automatically taken from a manifest.
 Malformed digest arguments raise `ManifestError`.
 
@@ -130,7 +166,7 @@ SHA256 (filename) = <64 hex>
 - A UTF-8 byte order mark at the start of a manifest is an error. To accept one,
   decode the input yourself with `utf-8-sig`.
 - Empty filenames and filenames containing NUL characters are errors.
-- An empty manifest, or one containing only blanks and comments, returns an empty list.
+- An empty manifest, or one containing only blanks and comments, yields no entries.
 - Duplicates remain separate rows, including rows with conflicting digests.
 - Parse failures raise `ManifestError` with the one-based input line or record number;
   invalid hand-built rows have `line=None`.
