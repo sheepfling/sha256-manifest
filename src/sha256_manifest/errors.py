@@ -7,7 +7,7 @@ class ManifestError(ValueError):
     """A manifest contains an invalid record."""
 
     def __init__(self, line: int | None, message: str) -> None:
-        """Record the input line, when available, and its error."""
+        """Record the input line or NUL-delimited record number and its error."""
         super().__init__(line, message)
         self.line: int | None = line
         self.message: str = message

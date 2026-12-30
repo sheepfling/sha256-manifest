@@ -1,12 +1,43 @@
 # sha256-manifest
 
 Parse and write GNU `SHA256SUMS` manifests, hash files, and verify files against manifests.
-Install the `sha256-manifest` distribution and import `sha256_manifest`.
-Requires Python 3.11 or later and has no runtime dependencies.
+A typed Python library for GNU checksum files, requiring Python 3.11 or later
+and no runtime dependencies. Import it as `sha256_manifest`.
+
+## Install
+
+Before the first alpha is published, install from a local checkout of the
+revision you want to use. GitHub access is required to clone the repository.
 
 ```sh
-# Install from a local checkout
+git clone https://github.com/sheepfling/sha256-manifest.git
+cd sha256-manifest
 python -m pip install .
+```
+
+## Quick start
+
+Create a sample file, hash it, write its manifest, read the record back, and
+verify the file. This example uses a temporary directory so it does not
+overwrite any existing files.
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from sha256_manifest import Entry, hash_file, read_manifest, verify_file, write_manifest
+
+with TemporaryDirectory() as directory:
+    file = Path(directory) / "hello.txt"
+    file.write_bytes(b"hello\n")
+    manifest = file.with_name("SHA256SUMS")
+    write_manifest(manifest, [Entry(file.name, hash_file(file))])
+
+    row, = read_manifest(manifest)
+    result = verify_file(file, row.digest)
+    if not result.verified:
+        raise SystemExit(result.message)
+    print(result.message)  # Verified: ...
 ```
 
 ## Read and write a manifest
@@ -14,22 +45,47 @@ python -m pip install .
 ```python
 from sha256_manifest import read_manifest, write_manifest
 
-rows = read_manifest("SHA256SUMS")  # list[Entry], in file order
+rows = read_manifest("SHA256SUMS")  # iterator of Entry objects, in file order
 for row in rows:
     print(repr(row.filename), row.digest)
 
-write_manifest("SHA256SUMS.copy", rows)
+write_manifest("SHA256SUMS.copy", read_manifest("SHA256SUMS"))
 ```
 
-Each Entry has only filename, digest and mode. The result is an ordinary Python list,
-not a mapping or wrapper. Repeated filenames are retained, even if their digests conflict.
-It handles LF and CRLF records, GNU filename escaping, and non-UTF-8 filename
-bytes internally. The writer emits LF endings, preserves each record's text,
+Each Entry is a frozen dataclass with filename, digest and mode. Both reading
+and parsing yield entries lazily, without requiring a list or mapping.
+Repeated filenames remain separate, including conflicting digests. Use
+`list(read_manifest(path))` if you need a reusable collection.
+It detects NUL-separated records from GNU sha256sum -z automatically, and handles
+LF/CRLF records, GNU filename escaping, and non-UTF-8 filename bytes internally.
+The writer emits LF endings by default, preserves each record's text,
 binary or tagged layout, and normalizes hexadecimal digits to lowercase.
 Comments and blank lines are not rows and are not written back.
+**Writing replaces an existing destination file.** Use a new path unless
+you intend to overwrite it; writing is not an atomic replacement.
+
+### NUL-terminated manifests
+
+The same reader accepts files produced by `sha256sum -z` (also `--zero`).
+NUL-delimited filenames are literal, including backslashes, newlines and
+trailing carriage returns. A nonempty NUL-delimited stream must end with a
+NUL; malformed or empty records are rejected. An empty file has no format marker.
+
+```python
+rows = read_manifest("SHA256SUMS.zero")
+write_manifest("SHA256SUMS.zero.copy", rows, zero=True)
+```
+
+The writer does not infer a format from the filename; use `zero=True` explicitly.
+GNU escaping and comment/blank-line handling apply only to newline-delimited
+manifests. Parse errors report the one-based line or NUL record number.
 
 For already-decoded text, use `parse_manifest(text)` and
 `format_manifest(rows)`. The file functions handle decoding and encoding for you.
+The reader pre-scans in bounded chunks to detect the delimiter, then streams records.
+Iterators are single-use; parse errors surface during iteration, so consume
+the entire iterator to validate a manifest. Exhaust the reader or call
+`rows.close()` when stopping early. File paths may be strings or `os.PathLike[str]` objects.
 
 ## Find repeated filenames
 
@@ -68,9 +124,9 @@ if len({row.digest for row in matches}) != 1:
     raise ValueError("Missing or conflicting checksum")
 
 result = verify_file("release.tar.gz", matches[0].digest)
+if not result.verified:
+    raise SystemExit(result.message)
 print(result.message)
-if result.verified:
-    print("The raw file bytes match.")
 ```
 
 | Status         | Meaning                                   |
@@ -80,8 +136,10 @@ if result.verified:
 | `missing_file` | The file could not be found.              |
 | `read_error`   | The file could not be read.               |
 
-The result contains `status`, `verified`, `expected`, `actual`, `path` and
-`message`. The actual digest is absent if the file could not be read.
+The result is a frozen dataclass containing `status`, `verified`, `expected`, `actual`, `path` and
+`message`. Ordinary verification failures return a result rather than raising. Always check
+`result.verified` before accepting a file; `bool(result)` is also true only on success.
+The actual digest is absent if the file could not be read.
 Only a passed-in path is opened, never a filename automatically taken from a manifest.
 Malformed digest arguments raise `ManifestError`.
 
@@ -108,9 +166,9 @@ SHA256 (filename) = <64 hex>
 - A UTF-8 byte order mark at the start of a manifest is an error. To accept one,
   decode the input yourself with `utf-8-sig`.
 - Empty filenames and filenames containing NUL characters are errors.
-- An empty manifest, or one containing only blanks and comments, returns an empty list.
+- An empty manifest, or one containing only blanks and comments, yields no entries.
 - Duplicates remain separate rows, including rows with conflicting digests.
-- Parse failures raise `ManifestError` with the one-based input line number;
+- Parse failures raise `ManifestError` with the one-based input line or record number;
   invalid hand-built rows have `line=None`.
 - Verification always hashes raw bytes, regardless of the recorded mode.
 
@@ -125,8 +183,8 @@ removes that trailing `\r`.
   It does not protect against a compromised server.
 - Text-mode manifests produced by Windows tools that convert line endings may
   not match the raw bytes of a file. This library always checks raw bytes.
-- Out of scope: this library does not download files, check signatures, support other algorithms, read or
-  write NUL-terminated `-z` output, scan directories, or provide a command-line interface.
+- Out of scope: this library does not download files, check signatures, support other algorithms,
+  scan directories, or provide a command-line interface.
 
 ## Development
 
@@ -135,6 +193,10 @@ python -m pip install -e ".[dev]"
 python -m scripts.ci --python-only
 python -m scripts.ci --quality-only
 ```
+
+Versions derive from Git tags through setuptools-scm. The planned first alpha
+tag is `v0.0.1.a0`, normalized to package version `0.0.1a0`.
+No release tag has been created yet.
 
 See the [changelog](CHANGELOG.md) for project history.
 

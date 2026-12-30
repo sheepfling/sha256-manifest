@@ -5,6 +5,7 @@ from __future__ import annotations
 import hmac
 from dataclasses import dataclass
 from enum import StrEnum
+from os import PathLike
 from pathlib import Path
 
 from sha256_manifest._hashing import DEFAULT_CHUNK_SIZE, hash_file
@@ -44,7 +45,9 @@ class VerificationResult:
         return self.message
 
 
-def verify_file(path: str | Path, expected_digest: str, *, chunk_size: int = DEFAULT_CHUNK_SIZE) -> VerificationResult:
+def verify_file(
+    path: str | PathLike[str], expected_digest: str, *, chunk_size: int = DEFAULT_CHUNK_SIZE
+) -> VerificationResult:
     """Compare a file to a valid digest without raising for ordinary verification failures."""
     expected = validate_digest(expected_digest)
     candidate = Path(path)
