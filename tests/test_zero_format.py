@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 import hashlib
 import os
 import subprocess
@@ -89,17 +90,37 @@ def test_zero_empty_and_invalid_filename(tmp_path: Path) -> None:
     assert output.read_bytes() == b""
 
 
-@pytest.mark.parametrize(("args", "mode"), [(["-t"], Mode.TEXT), (["-b"], Mode.BINARY), (["--tag"], None)])
-def test_real_gnu_zero_format(gnu: str, tmp_path: Path, args: list[str], mode: Mode | None) -> None:
-    names = ["plain.txt", "two spaces.txt", "a) = b.txt", "-dash.txt"]
-    if os.name != "nt":
-        names += ["line\nfeed.txt", "trailing-cr\r", "back\\slash.txt", "\udcff.txt"]
-    for name in names:
-        (tmp_path / name).write_bytes(b"abc")
-    output = subprocess.run([gnu, "-z", *args, "--", *names], cwd=tmp_path, capture_output=True, check=True).stdout
+def assert_gnu_zero_format(gnu: str, directory: Path, args: list[str], mode: Mode | None, names: list[str]) -> None:
+    output = subprocess.run([gnu, "-z", *args, "--", *names], cwd=directory, capture_output=True, check=True).stdout
     expected = [Entry(name, A, mode) for name in names]
-    path = tmp_path / "SHA256SUMS"
+    path = directory / "SHA256SUMS"
     path.write_bytes(output)
     assert list(read_manifest(path)) == expected
     write_manifest(path, expected, zero=True)
     assert path.read_bytes() == output
+
+
+@pytest.mark.parametrize(("args", "mode"), [(["-t"], Mode.TEXT), (["-b"], Mode.BINARY), (["--tag"], None)])
+def test_real_gnu_zero_format(gnu: str, tmp_path: Path, args: list[str], mode: Mode | None) -> None:
+    names = ["plain.txt", "two spaces.txt", "a) = b.txt", "-dash.txt"]
+    if os.name != "nt":
+        names += ["line\nfeed.txt", "trailing-cr\r", "back\\slash.txt"]
+    for name in names:
+        (tmp_path / name).write_bytes(b"abc")
+    assert_gnu_zero_format(gnu, tmp_path, args, mode, names)
+
+
+@pytest.mark.parametrize(("args", "mode"), [(["-t"], Mode.TEXT), (["-b"], Mode.BINARY), (["--tag"], None)])
+def test_real_gnu_zero_non_utf8(gnu: str, tmp_path: Path, args: list[str], mode: Mode | None) -> None:
+    if os.name == "nt":
+        pytest.skip("non-UTF-8 filename bytes require a supporting POSIX filesystem")
+    name = "\udcff.txt"
+    try:
+        (tmp_path / name).write_bytes(b"abc")
+    except UnicodeError as error:
+        pytest.skip(f"filesystem encoding cannot represent the filename: {error!r}")
+    except OSError as error:
+        if error.errno not in (errno.EILSEQ, errno.EINVAL):
+            raise
+        pytest.skip(f"filesystem rejects non-UTF-8 filename bytes: {error!r}")
+    assert_gnu_zero_format(gnu, tmp_path, args, mode, [name])
