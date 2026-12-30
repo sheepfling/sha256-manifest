@@ -1,12 +1,20 @@
-"""Hash file contents without loading the entire file into memory."""
+"""Hash file contents in bounded-size chunks."""
 
 from __future__ import annotations
 
 import hashlib
 from pathlib import Path
+from typing import Final
+
+DEFAULT_CHUNK_SIZE: Final = 1024 * 1024
 
 
-def hash_file(path: Path) -> str:
-    """Return the lowercase hexadecimal SHA-256 digest of a file's raw bytes."""
+def hash_file(path: str | Path, *, chunk_size: int = DEFAULT_CHUNK_SIZE) -> str:
+    """Return the SHA-256 hex digest of raw bytes, reading chunk_size bytes at a time."""
+    if chunk_size <= 0:
+        raise ValueError("chunk_size must be positive")
+    digest = hashlib.sha256()
     with open(path, "rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
+        while chunk := stream.read(chunk_size):
+            digest.update(chunk)
+    return digest.hexdigest()

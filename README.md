@@ -9,80 +9,89 @@ Requires Python 3.11 or later and has no runtime dependencies.
 python -m pip install .
 ```
 
-## Usage
+## Read and write a manifest
 
 ```python
-from pathlib import Path
+from sha256_manifest import read_manifest, write_manifest
 
-from sha256_manifest import Manifest
+rows = read_manifest("SHA256SUMS")  # list[Entry], in file order
+for row in rows:
+    print(row.filename, row.digest)
 
-manifest = Manifest.parse(Path("SHA256SUMS").read_bytes().decode("utf-8", "surrogateescape"))
-
-print(manifest["release.tar.gz"])  # lowercase SHA-256 hex digest
-manifest.verify("release.tar.gz", Path("release.tar.gz"))  # returns None or raises
-
-for entry in manifest.entries:  # every record, including duplicates
-    print(repr(entry.filename), entry.digest, entry.mode)
+write_manifest("SHA256SUMS.copy", rows)
 ```
 
-**Read the manifest as bytes.** `Path.read_text()` and other text-mode reads
-translate a lone `\r` into `\n`. Reading bytes preserves such characters in
-filenames, and `surrogateescape` preserves filename bytes that are not valid
-UTF-8.
+The reader preserves repeated filenames, even if their digests conflict.
+It handles LF and CRLF records, GNU filename escaping, and non-UTF-8 filename
+bytes internally. The writer emits LF endings, preserves each record's text,
+binary or tagged layout, and normalizes hexadecimal digits to lowercase.
+Comments and blank lines are not rows and are not written back.
 
-## Create a manifest
+For already-decoded text, use `parse_manifest(text)` and
+`format_manifest(rows)`. The file functions handle decoding and encoding for you.
+
+## Find repeated filenames
 
 ```python
-from pathlib import Path
+from sha256_manifest import duplicate_filenames, read_manifest
 
-from sha256_manifest import Entry, Manifest, hash_file
-
-names = ["release.tar.gz", "release-notes.txt"]
-created = Manifest(Entry(name, hash_file(Path(name))) for name in names)
-
-Path("SHA256SUMS").write_bytes(created.format().encode("utf-8", "surrogateescape"))
+rows = read_manifest("SHA256SUMS")
+for name, matches in duplicate_filenames(rows).items():
+    print(name, len(matches), [row.digest for row in matches])
 ```
 
-Pass `Manifest([])` to create an empty manifest. `Entry` defaults to text mode;
-use `Mode.BINARY` to write a binary-mode record. Constructing a manifest raises
-`ManifestError` for invalid entries, with `line` set to `None`.
+The result maps repeated filenames to all matching rows. Resolve conflicting
+digests before relying on the manifest; a repeated identical digest may be harmless.
 
-`format()` always writes the default GNU layout with LF line endings, escaping
-filenames as `sha256sum` does. It returns a string; the caller writes the file.
-Write bytes as shown above: `write_text()` would produce CRLF on Windows.
-Use `surrogateescape` to preserve filename bytes that are not valid UTF-8.
-
-## Download, verify, then replace
-
-Create the temporary file in the destination's directory so that `os.replace`
-is atomic, and replace the destination only after verification succeeds.
+## Create rows and hash a file
 
 ```python
-import os
-import shutil
-import tempfile
-from pathlib import Path
-from urllib.request import urlopen
+from sha256_manifest import Entry, hash_file, write_manifest
 
-from sha256_manifest import Manifest
-
-
-def download_verified(url: str, destination: Path, manifest: Manifest, name: str) -> None:
-    if name not in manifest:
-        raise KeyError(name)
-    fd, tmp = tempfile.mkstemp(dir=destination.parent, prefix=".download-")
-    temporary = Path(tmp)
-    try:
-        with os.fdopen(fd, "wb") as out, urlopen(url, timeout=60) as response:
-            shutil.copyfileobj(response, out)
-        manifest.verify(name, temporary)
-        os.replace(temporary, destination)
-    finally:
-        temporary.unlink(missing_ok=True)
+rows = [Entry("release.tar.gz", hash_file("release.tar.gz", chunk_size=1024 * 1024))]
+write_manifest("SHA256SUMS", rows)
 ```
 
-`tempfile.mkstemp` creates a file readable only by its owner on POSIX systems.
-Set other permissions on `temporary` before `os.replace` if you need them.
+`hash_file` reads raw bytes in bounded chunks (1 MiB by default); the size
+changes memory use and throughput, not the digest. A nonpositive chunk size
+raises `ValueError`.
+
+## Verify a file
+
+```python
+from sha256_manifest import read_manifest, verify_file
+
+rows = read_manifest("SHA256SUMS")
+matches = [row for row in rows if row.filename == "release.tar.gz"]
+if len({row.digest for row in matches}) != 1:
+    raise ValueError("Missing or conflicting checksum")
+
+result = verify_file("release.tar.gz", matches[0].digest)
+print(result.message)
+if result.verified:
+    print("The raw file bytes match.")
+```
+
+| Status         | Meaning                                   |
+| -------------- | ----------------------------------------- |
+| `verified`     | The computed digest matches.              |
+| `mismatch`     | The file was read but its digest differs. |
+| `missing_file` | The file could not be found.              |
+| `read_error`   | The file could not be read.               |
+
+The result contains `status`, `verified`, `expected`, `actual`, `path` and
+`message`. The actual digest is absent if the file could not be read.
+Only a passed-in path is opened, never a filename automatically taken from a manifest.
+Malformed digest arguments raise `ManifestError`.
+
+## Optional strict mapping
+
+If you prefer unique filenames and exception-based verification,
+`Manifest(rows)` is still available. It rejects conflicting digests and
+retains all records in `manifest.entries`. `manifest.verify(name, path)`
+raises on mismatch, missing filename, or file I/O failure, so callers that
+depend on verification before replacing a file do not silently proceed.
+Exceptions are also available from `sha256_manifest.errors`.
 
 ## Supported format
 
@@ -107,16 +116,11 @@ SHA256 (filename) = <64 hex>
 - A UTF-8 byte order mark at the start of a manifest is an error. To accept one,
   decode the input yourself with `utf-8-sig`.
 - Empty filenames and filenames containing NUL characters are errors.
-- An empty manifest, or one containing only empty lines and comments, parses to
-  an empty mapping. The caller should check whether this is acceptable.
-- Repeating a filename with the same digest keeps every record in `entries` and
-  one key in the mapping. Different digests for the same filename are an error.
-- `Manifest.parse` raises `ManifestError`, a `ValueError` whose `line` attribute
-  is the one-based line number, or `None` for errors in hand-built entries.
-- `verify` always hashes raw bytes, regardless of the recorded mode. It opens
-  only the path you pass, never a path taken from the manifest. An unknown
-  filename raises `KeyError`; a mismatch raises `DigestMismatch`, with
-  `filename`, `path`, `expected` and `actual` attributes.
+- An empty manifest, or one containing only blanks and comments, returns an empty list.
+- Duplicates remain separate rows. The optional strict mapping rejects conflicting digests.
+- Parse failures raise `ManifestError` with the one-based input line number;
+  invalid hand-built rows have `line=None`.
+- Verification always hashes raw bytes, regardless of the recorded mode.
 
 **Ambiguous trailing carriage returns:** very old versions of GNU coreutils did
 not escape a carriage return at the end of a filename. Such a name cannot be
@@ -129,10 +133,8 @@ removes that trailing `\r`.
   It does not protect against a compromised server.
 - Text-mode manifests produced by Windows tools that convert line endings may
   not match the raw bytes of a file. This library always checks raw bytes.
-- Out of scope: this library does not download files (the download above is
-  example caller code), check signatures, support other algorithms, read or
-  write NUL-terminated `-z` output, scan directories, or provide a command-line
-  interface.
+- Out of scope: this library does not download files, check signatures, support other algorithms, read or
+  write NUL-terminated `-z` output, scan directories, or provide a command-line interface.
 
 ## Development
 

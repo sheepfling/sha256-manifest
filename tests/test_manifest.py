@@ -302,22 +302,14 @@ def test_verify_opens_only_given_path_in_binary(tmp_path: Path, monkeypatch: pyt
     path.write_bytes(b"abc")
     real_open = builtins.open
     opened: list[tuple[object, str]] = []
-    digested: list[object] = []
-    real_digest = hashlib.file_digest
 
     def tracking_open(file: Any, mode: str = "r", *args: Any, **kwargs: Any) -> Any:
         opened.append((file, mode))
         return real_open(file, mode, *args, **kwargs)
 
-    def tracking_digest(stream: Any, digest: Any) -> Any:
-        digested.append(digest)
-        return real_digest(stream, digest)
-
     monkeypatch.setattr(builtins, "open", tracking_open)
-    monkeypatch.setattr(hashlib, "file_digest", tracking_digest)
     manifest.verify(name, path)
     assert opened == [(path, "rb")]
-    assert digested == ["sha256"]
 
 
 def test_verify_missing_path(tmp_path: Path) -> None:

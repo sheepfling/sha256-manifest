@@ -9,7 +9,9 @@ from types import MappingProxyType
 from typing import Self
 
 from sha256_manifest._hashing import hash_file
-from sha256_manifest._records import BACKSLASH, DigestMismatch, Entry, ManifestBuilder, ManifestError, Mode, parse_line
+from sha256_manifest._io import format_rows, iter_records
+from sha256_manifest._records import Entry, ManifestBuilder
+from sha256_manifest.errors import DigestMismatch
 
 
 class Manifest(Mapping[str, str]):
@@ -59,13 +61,8 @@ class Manifest(Mapping[str, str]):
 
         """
         builder = ManifestBuilder()
-        for number, raw in enumerate(text.split("\n"), start=1):
-            line = raw.removesuffix("\r")
-            if number == 1 and line.startswith("\ufeff"):
-                raise ManifestError(number, "unexpected byte order mark at start of manifest")
-            if not line or line.startswith("#"):
-                continue
-            builder.add(parse_line(line, number), number)
+        for number, entry in iter_records(text):
+            builder.add(entry, number)
         return cls._from_builder(builder)
 
     @property
@@ -95,20 +92,7 @@ class Manifest(Mapping[str, str]):
         Tag records are written in text mode. An empty manifest produces an
         empty string. Encode the result as UTF-8 with surrogateescape to write it.
         """
-        lines: list[str] = []
-        for entry in self._entries:
-            name = entry.filename
-            prefix = ""
-            if BACKSLASH in name or "\n" in name or "\r" in name:
-                prefix = BACKSLASH
-                name = (
-                    name.replace(BACKSLASH, BACKSLASH + BACKSLASH)
-                    .replace("\n", BACKSLASH + "n")
-                    .replace("\r", BACKSLASH + "r")
-                )
-            marker = "*" if entry.mode is Mode.BINARY else " "
-            lines.append(f"{prefix}{entry.digest} {marker}{name}\n")
-        return "".join(lines)
+        return format_rows(self._entries, preserve_tags=False)
 
     def __getitem__(self, filename: str) -> str:
         """Return the digest for a filename."""

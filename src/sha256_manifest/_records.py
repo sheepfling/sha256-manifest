@@ -6,9 +6,10 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from enum import Enum
-from pathlib import Path
 from types import MappingProxyType
 from typing import Final
+
+from sha256_manifest.errors import ManifestError
 
 BACKSLASH: Final = "\\"
 _HEX: Final = re.compile(r"[0-9A-Fa-f]{64}")
@@ -34,34 +35,6 @@ class Entry:
     filename: str
     digest: str
     mode: Mode | None = Mode.TEXT
-
-
-class ManifestError(ValueError):
-    """A manifest contains an invalid or conflicting record."""
-
-    def __init__(self, line: int | None, message: str) -> None:
-        super().__init__(line, message)
-        self.line: int | None = line
-        self.message: str = message
-
-    def __str__(self) -> str:
-        return self.message if self.line is None else f"line {self.line}: {self.message}"
-
-
-class DigestMismatch(Exception):
-    """A file's SHA-256 digest does not match the manifest."""
-
-    def __init__(self, filename: str, path: Path, expected: str, actual: str) -> None:
-        super().__init__(filename, path, expected, actual)
-        self.filename: str = filename
-        self.path: Path = path
-        self.expected: str = expected
-        self.actual: str = actual
-
-    def __str__(self) -> str:
-        return (
-            f"SHA-256 mismatch for {self.filename!r} at {str(self.path)!r}: expected {self.expected}, got {self.actual}"
-        )
 
 
 def _unescape(filename: str, line: int) -> str:
@@ -100,15 +73,27 @@ def parse_line(text: str, line: int) -> Entry:
 
     filename = match["filename"]
     if match["escaped"]:
-        _digest_checked(match["digest"], line)
+        validate_digest(match["digest"], line)
         filename = _unescape(filename, line)
-    return Entry(filename=filename, digest=match["digest"], mode=mode)
+    return normalize_entry(Entry(filename=filename, digest=match["digest"], mode=mode), line)
 
 
-def _digest_checked(digest: str, line: int | None) -> str:
+def validate_digest(digest: str, line: int | None = None) -> str:
+    """Validate and normalize a hexadecimal SHA-256 digest."""
     if not _HEX.fullmatch(digest):
         raise ManifestError(line, f"digest must be 64 ASCII hex characters, got {digest!r}")
     return digest.lower()
+
+
+def normalize_entry(entry: Entry, line: int | None = None) -> Entry:
+    """Validate one record without imposing any uniqueness constraint."""
+    digest = validate_digest(entry.digest, line)
+    filename = entry.filename
+    if not filename:
+        raise ManifestError(line, "empty filename")
+    if "\x00" in filename:
+        raise ManifestError(line, f"NUL character in filename {filename!r}")
+    return entry if digest == entry.digest else replace(entry, digest=digest)
 
 
 class ManifestBuilder:
@@ -120,12 +105,9 @@ class ManifestBuilder:
         self.lines: dict[str, int | None] = {}
 
     def add(self, entry: Entry, line: int | None) -> None:
-        digest = _digest_checked(entry.digest, line)
+        entry = normalize_entry(entry, line)
+        digest = entry.digest
         filename = entry.filename
-        if not filename:
-            raise ManifestError(line, "empty filename")
-        if "\x00" in filename:
-            raise ManifestError(line, f"NUL character in filename {filename!r}")
         if filename in self.digests:
             if self.digests[filename] != digest:
                 message = f"conflicting digest for {filename!r}"
@@ -136,4 +118,4 @@ class ManifestBuilder:
         else:
             self.digests[filename] = digest
             self.lines[filename] = line
-        self.entries.append(entry if digest == entry.digest else replace(entry, digest=digest))
+        self.entries.append(entry)
