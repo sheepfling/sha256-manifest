@@ -64,8 +64,6 @@ def test_hash_file_missing(tmp_path: Path) -> None:
 
 
 def test_verify_uses_hash_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    import sha256_manifest
-
     path = tmp_path / "file"
     path.write_bytes(b"abc")
     calls: list[Path] = []
@@ -74,7 +72,7 @@ def test_verify_uses_hash_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
         calls.append(value)
         return hash_file(value)
 
-    monkeypatch.setattr(sha256_manifest, "hash_file", tracking)
+    monkeypatch.setattr("sha256_manifest._manifest.hash_file", tracking)
     Manifest([Entry("file", A)]).verify("file", path)
     assert calls == [path]
 
