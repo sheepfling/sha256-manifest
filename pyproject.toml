@@ -1,0 +1,116 @@
+[build-system]
+requires = ["setuptools>=80", "setuptools-scm>=9.2"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sha256-manifest"
+dynamic = ["version"]
+description = "Parse and write GNU SHA256SUMS manifests, hash files, and verify checksums."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+maintainers = [{name = "sheepfling"}]
+requires-python = ">=3.11"
+dependencies = []
+keywords = ["sha256", "checksum", "manifest", "integrity"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Typing :: Typed",
+]
+
+[project.urls]
+Source = "https://github.com/sheepfling/sha256-manifest"
+Issues = "https://github.com/sheepfling/sha256-manifest/issues"
+Documentation = "https://github.com/sheepfling/sha256-manifest/blob/main/README.md"
+Changelog = "https://github.com/sheepfling/sha256-manifest/blob/main/CHANGELOG.md"
+
+[project.optional-dependencies]
+test = ["pytest>=8.3", "pytest-cov>=6.0"]
+lint = ["pyright>=1.1.414", "ruff>=0.9"]
+dev = [
+    "build>=1.2",
+    "mdrepo>=0.0.1",
+    "pre-commit>=4.0",
+    "pyright>=1.1.414",
+    "pytest>=8.3",
+    "pytest-cov>=6.0",
+    "ruff>=0.9",
+    "rumdl>=0.2.49,<0.3",
+    "setuptools-scm>=9.2",
+    "twine>=6.1",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+sha256_manifest = ["py.typed"]
+
+[tool.setuptools_scm]
+
+[tool.pytest.ini_options]
+addopts = ["-ra", "--strict-config", "--strict-markers"]
+pythonpath = [".", "src"]
+testpaths = ["tests"]
+
+[tool.coverage.run]
+branch = true
+source = ["sha256_manifest"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+fail_under = 80
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = [
+    "B", "D", "E", "F", "FIX", "I", "RUF", "SIM", "UP",
+]
+ignore = ["D203", "D213"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["sha256_manifest"]
+
+[tool.pyright]
+include = ["src", "scripts", "tests"]
+pythonVersion = "3.11"
+typeCheckingMode = "strict"
+
+[tool.rumdl]
+line-length = 120
+extend-enable = ["MD029", "MD060"]
+
+[tool.rumdl.MD029]
+style = "ordered"
+
+[tool.rumdl.MD060]
+style = "aligned"
+
+[tool.rumdl.MD013]
+line-length = 120
+
+[tool.mdrepo]
+include = ["*.md", "**/*.md"]
+
+[tool.mdrepo.links]
+check-missing-targets = false
+check-case = true
+
+[tool.mdrepo.orphans]
+enabled = true
+roots = ["README.md"]
