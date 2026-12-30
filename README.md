@@ -23,10 +23,27 @@ write_manifest("SHA256SUMS.copy", rows)
 
 Each Entry is a NamedTuple with only filename, digest and mode. The result is an ordinary Python list,
 not a mapping or wrapper. Repeated filenames are retained, even if their digests conflict.
-It handles LF and CRLF records, GNU filename escaping, and non-UTF-8 filename
-bytes internally. The writer emits LF endings, preserves each record's text,
+It detects NUL-separated records from GNU sha256sum -z automatically, and handles
+LF/CRLF records, GNU filename escaping, and non-UTF-8 filename bytes internally.
+The writer emits LF endings by default, preserves each record's text,
 binary or tagged layout, and normalizes hexadecimal digits to lowercase.
 Comments and blank lines are not rows and are not written back.
+
+### NUL-terminated manifests
+
+The same reader accepts files produced by `sha256sum -z` (also `--zero`).
+NUL-delimited filenames are literal, including backslashes, newlines and
+trailing carriage returns. A nonempty NUL-delimited stream must end with a
+NUL; malformed or empty records are rejected. An empty file has no format marker.
+
+```python
+rows = read_manifest("SHA256SUMS.zero")
+write_manifest("SHA256SUMS.zero.copy", rows, zero=True)
+```
+
+The writer does not infer a format from the filename; use `zero=True` explicitly.
+GNU escaping and comment/blank-line handling apply only to newline-delimited
+manifests. Parse errors report the one-based line or NUL record number.
 
 For already-decoded text, use `parse_manifest(text)` and
 `format_manifest(rows)`. The file functions handle decoding and encoding for you.
@@ -110,7 +127,7 @@ SHA256 (filename) = <64 hex>
 - Empty filenames and filenames containing NUL characters are errors.
 - An empty manifest, or one containing only blanks and comments, returns an empty list.
 - Duplicates remain separate rows, including rows with conflicting digests.
-- Parse failures raise `ManifestError` with the one-based input line number;
+- Parse failures raise `ManifestError` with the one-based input line or record number;
   invalid hand-built rows have `line=None`.
 - Verification always hashes raw bytes, regardless of the recorded mode.
 
@@ -125,8 +142,8 @@ removes that trailing `\r`.
   It does not protect against a compromised server.
 - Text-mode manifests produced by Windows tools that convert line endings may
   not match the raw bytes of a file. This library always checks raw bytes.
-- Out of scope: this library does not download files, check signatures, support other algorithms, read or
-  write NUL-terminated `-z` output, scan directories, or provide a command-line interface.
+- Out of scope: this library does not download files, check signatures, support other algorithms,
+  scan directories, or provide a command-line interface.
 
 ## Development
 

@@ -55,7 +55,7 @@ def _unescape(filename: str, line: int) -> str:
     return "".join(result)
 
 
-def parse_line(text: str, line: int) -> Entry:
+def parse_line(text: str, line: int, *, zero: bool = False) -> Entry:
     mode: Mode | None
     match = _TAG.fullmatch(text)
     if match is not None:
@@ -71,6 +71,8 @@ def parse_line(text: str, line: int) -> Entry:
 
     filename = match["filename"]
     if match["escaped"]:
+        if zero:
+            raise ManifestError(line, "unexpected filename escape marker in NUL-delimited record")
         validate_digest(match["digest"], line)
         filename = _unescape(filename, line)
     return normalize_entry(Entry(filename=filename, digest=match["digest"], mode=mode), line)

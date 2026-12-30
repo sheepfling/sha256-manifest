@@ -9,3 +9,4 @@ See the [README](README.md) for usage and development commands.
 - Provide ordered row-list file I/O, explicit duplicate reporting, bounded hashing, and result-based verification.
 - Remove the unreleased Manifest wrapper and builder; the public API uses lists of Entry records.
 - Use NamedTuple for entry and verification record types.
+- Automatically detect GNU NUL-terminated manifests and support zero-delimited output.

@@ -10,30 +10,37 @@ from sha256_manifest.errors import ManifestError
 
 
 def parse_manifest(text: str) -> list[Entry]:
-    """Parse GNU SHA256SUMS text into rows, retaining all repeated filenames."""
+    """Parse newline or NUL-delimited GNU records in order, preserving duplicates."""
+    if text.startswith("\ufeff"):
+        raise ManifestError(1, "unexpected byte order mark at start of manifest")
+    if "\x00" in text:
+        records = text.split("\x00")
+        if records.pop():
+            raise ManifestError(len(records) + 1, "NUL-delimited manifest is missing the final NUL terminator")
+        return [parse_line(record, number, zero=True) for number, record in enumerate(records, start=1)]
+
     rows: list[Entry] = []
     for number, raw in enumerate(text.split("\n"), start=1):
         line = raw.removesuffix("\r")
-        if number == 1 and line.startswith("\ufeff"):
-            raise ManifestError(number, "unexpected byte order mark at start of manifest")
         if line and not line.startswith("#"):
             rows.append(parse_line(line, number))
     return rows
 
 
 def read_manifest(path: str | Path) -> list[Entry]:
-    """Read rows from a GNU manifest file without changing filename bytes."""
+    """Read a GNU manifest and detect newline or NUL separators automatically."""
     return parse_manifest(Path(path).read_bytes().decode("utf-8", "surrogateescape"))
 
 
-def format_manifest(entries: Iterable[Entry]) -> str:
-    """Format rows as GNU text, preserving their order, mode, and duplicates."""
+def format_manifest(entries: Iterable[Entry], *, zero: bool = False) -> str:
+    """Format GNU rows, using literal filenames and NUL separators when zero is true."""
     lines: list[str] = []
+    terminator = "\x00" if zero else "\n"
     for row in entries:
         entry = normalize_entry(row)
         name = entry.filename
         prefix = ""
-        if BACKSLASH in name or "\n" in name or "\r" in name:
+        if not zero and (BACKSLASH in name or "\n" in name or "\r" in name):
             prefix = BACKSLASH
             name = (
                 name.replace(BACKSLASH, BACKSLASH + BACKSLASH)
@@ -41,16 +48,16 @@ def format_manifest(entries: Iterable[Entry]) -> str:
                 .replace("\r", BACKSLASH + "r")
             )
         if entry.mode is None:
-            lines.append(f"{prefix}SHA256 ({name}) = {entry.digest}\n")
+            lines.append(f"{prefix}SHA256 ({name}) = {entry.digest}{terminator}")
         else:
             marker = "*" if entry.mode is Mode.BINARY else " "
-            lines.append(f"{prefix}{entry.digest} {marker}{name}\n")
+            lines.append(f"{prefix}{entry.digest} {marker}{name}{terminator}")
     return "".join(lines)
 
 
-def write_manifest(path: str | Path, entries: Iterable[Entry]) -> None:
-    """Write valid GNU records as LF-delimited bytes, retaining filename bytes."""
-    Path(path).write_bytes(format_manifest(entries).encode("utf-8", "surrogateescape"))
+def write_manifest(path: str | Path, entries: Iterable[Entry], *, zero: bool = False) -> None:
+    """Write newline-delimited GNU records, or NUL-delimited records with zero=True."""
+    Path(path).write_bytes(format_manifest(entries, zero=zero).encode("utf-8", "surrogateescape"))
 
 
 def duplicate_filenames(entries: Iterable[Entry]) -> dict[str, list[Entry]]:

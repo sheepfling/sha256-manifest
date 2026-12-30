@@ -124,8 +124,6 @@ BAD_LINES: list[tuple[str, str]] = [
     (f"SHA256 (file) ={A}", "malformed"),
     (f"SHA256(file) = {A}", "malformed"),
     (tag("file") + " ", "malformed"),
-    (standard("file") + "\x00", "NUL"),
-    (tag("file") + "\x00", "digest"),
     (BS + BS + standard("file"), "digest"),
     (BS, "malformed"),
     (f"SHA256 (one) = {A}" + "\r" + standard("two"), "malformed"),
@@ -134,8 +132,6 @@ BAD_LINES: list[tuple[str, str]] = [
     (tag(""), "empty filename"),
     (BS + standard(""), "empty filename"),
     (BS + tag(""), "empty filename"),
-    (standard("a\x00b"), "NUL"),
-    (tag("a\x00b"), "NUL"),
 ]
 
 for _bad in BAD_DIGESTS:
