@@ -94,28 +94,3 @@ def normalize_entry(entry: Entry, line: int | None = None) -> Entry:
     if "\x00" in filename:
         raise ManifestError(line, f"NUL character in filename {filename!r}")
     return entry if digest == entry.digest else replace(entry, digest=digest)
-
-
-class ManifestBuilder:
-    """Shared validation and normalization for parsed and hand-built entries."""
-
-    def __init__(self) -> None:
-        self.entries: list[Entry] = []
-        self.digests: dict[str, str] = {}
-        self.lines: dict[str, int | None] = {}
-
-    def add(self, entry: Entry, line: int | None) -> None:
-        entry = normalize_entry(entry, line)
-        digest = entry.digest
-        filename = entry.filename
-        if filename in self.digests:
-            if self.digests[filename] != digest:
-                message = f"conflicting digest for {filename!r}"
-                first = self.lines[filename]
-                if first is not None:
-                    message += f"; first seen on line {first}"
-                raise ManifestError(line, message)
-        else:
-            self.digests[filename] = digest
-            self.lines[filename] = line
-        self.entries.append(entry)

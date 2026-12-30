@@ -16,12 +16,13 @@ from sha256_manifest import read_manifest, write_manifest
 
 rows = read_manifest("SHA256SUMS")  # list[Entry], in file order
 for row in rows:
-    print(row.filename, row.digest)
+    print(repr(row.filename), row.digest)
 
 write_manifest("SHA256SUMS.copy", rows)
 ```
 
-The reader preserves repeated filenames, even if their digests conflict.
+Each Entry has only filename, digest and mode. The result is an ordinary Python list,
+not a mapping or wrapper. Repeated filenames are retained, even if their digests conflict.
 It handles LF and CRLF records, GNU filename escaping, and non-UTF-8 filename
 bytes internally. The writer emits LF endings, preserves each record's text,
 binary or tagged layout, and normalizes hexadecimal digits to lowercase.
@@ -84,15 +85,6 @@ The result contains `status`, `verified`, `expected`, `actual`, `path` and
 Only a passed-in path is opened, never a filename automatically taken from a manifest.
 Malformed digest arguments raise `ManifestError`.
 
-## Optional strict mapping
-
-If you prefer unique filenames and exception-based verification,
-`Manifest(rows)` is still available. It rejects conflicting digests and
-retains all records in `manifest.entries`. `manifest.verify(name, path)`
-raises on mismatch, missing filename, or file I/O failure, so callers that
-depend on verification before replacing a file do not silently proceed.
-Exceptions are also available from `sha256_manifest.errors`.
-
 ## Supported format
 
 The parser accepts default `sha256sum` output, `-b` output and `--tag` output,
@@ -117,7 +109,7 @@ SHA256 (filename) = <64 hex>
   decode the input yourself with `utf-8-sig`.
 - Empty filenames and filenames containing NUL characters are errors.
 - An empty manifest, or one containing only blanks and comments, returns an empty list.
-- Duplicates remain separate rows. The optional strict mapping rejects conflicting digests.
+- Duplicates remain separate rows, including rows with conflicting digests.
 - Parse failures raise `ManifestError` with the one-based input line number;
   invalid hand-built rows have `line=None`.
 - Verification always hashes raw bytes, regardless of the recorded mode.

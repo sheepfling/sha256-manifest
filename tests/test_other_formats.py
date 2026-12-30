@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from sha256_manifest import Manifest, ManifestError
+from sha256_manifest import Entry, ManifestError, Mode, parse_manifest, verify_file
 
 A = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 
@@ -49,7 +49,7 @@ STATIC_BASE64 = [
 def assert_rejected(line: str, message: str) -> None:
     text = "\n".join(["# header", f"{A}  earlier", "", line, f"{A}  later", ""])
     with pytest.raises(ManifestError) as info:
-        Manifest.parse(text)
+        parse_manifest(text)
     assert info.value.line == 4
     assert str(info.value).startswith("line 4: ")
     assert message in str(info.value)
@@ -161,8 +161,8 @@ def test_real_cksum_escaped_names(cksum: str, tmp_path: Path, args: list[str]) -
 
 
 def test_real_cksum_sha256_is_accepted(cksum: str, tmp_path: Path) -> None:
-    manifest = Manifest.parse(run_cksum(cksum, tmp_path, ["-a", "sha256"]))
-    manifest.verify("file", tmp_path / "file")
+    manifest = parse_manifest(run_cksum(cksum, tmp_path, ["-a", "sha256"]))
+    assert verify_file(tmp_path / "file", manifest[0].digest)
 
 
 def test_gnu_strict_check_accepts_comments_blanks_and_crlf(cksum: str, tmp_path: Path) -> None:
@@ -178,4 +178,4 @@ def test_gnu_strict_check_accepts_comments_blanks_and_crlf(cksum: str, tmp_path:
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert dict(Manifest.parse(text)) == {"file": A}
+    assert parse_manifest(text) == [Entry("file", A, Mode.TEXT), Entry("file", A, None)]

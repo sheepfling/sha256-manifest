@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from sha256_manifest import Entry, Manifest, Mode
+from sha256_manifest import Entry, Mode, duplicate_filenames, parse_manifest, verify_file
 
 FIXTURES = Path(__file__).parent / "fixtures" / "gnu.json"
 
@@ -74,8 +74,8 @@ def run(gnu: str, directory: Path, args: list[str], names: list[str]) -> bytes:
     return subprocess.run(command, cwd=directory, capture_output=True, check=True).stdout
 
 
-def expected(names: list[str], mode: Mode | None) -> tuple[Entry, ...]:
-    return tuple(Entry(name, hashlib.sha256(content(name)).hexdigest(), mode) for name in names)
+def expected(names: list[str], mode: Mode | None) -> list[Entry]:
+    return [Entry(name, hashlib.sha256(content(name)).hexdigest(), mode) for name in names]
 
 
 @pytest.mark.parametrize(("args", "mode"), FORMATS, ids=["default", "binary", "tag"])
@@ -85,9 +85,9 @@ def test_gnu_individual(gnu: str, tmp_path: Path, args: list[str], mode: Mode | 
         pytest.skip("these filename cases are POSIX-specific")
     create(tmp_path, name, required=True)
     output = run(gnu, tmp_path, args, [name])
-    manifest = Manifest.parse(output.decode("utf-8", "surrogateescape"))
-    assert manifest.entries == expected([name], mode)
-    manifest.verify(name, tmp_path / name)
+    manifest = parse_manifest(output.decode("utf-8", "surrogateescape"))
+    assert manifest == expected([name], mode)
+    assert verify_file(tmp_path / name, hashlib.sha256(content(name)).hexdigest())
 
 
 @pytest.mark.parametrize(("args", "mode"), FORMATS, ids=["default", "binary", "tag"])
@@ -96,11 +96,11 @@ def test_gnu_combined(gnu: str, tmp_path: Path, args: list[str], mode: Mode | No
         pytest.skip("these filename cases are POSIX-specific")
     names = [name for name in NAMES + NON_UTF8 if create(tmp_path, name, required=name not in NON_UTF8)]
     output = run(gnu, tmp_path, args, names)
-    manifest = Manifest.parse(output.decode("utf-8", "surrogateescape"))
-    assert manifest.entries == expected(names, mode)
-    assert list(manifest) == names
+    manifest = parse_manifest(output.decode("utf-8", "surrogateescape"))
+    assert manifest == expected(names, mode)
+    assert [entry.filename for entry in manifest] == names
     for name in names:
-        manifest.verify(name, tmp_path / name)
+        assert verify_file(tmp_path / name, hashlib.sha256(content(name)).hexdigest())
 
 
 def test_gnu_mixed_formats(gnu: str, tmp_path: Path) -> None:
@@ -110,9 +110,10 @@ def test_gnu_mixed_formats(gnu: str, tmp_path: Path) -> None:
     for name in names:
         create(tmp_path, name, required=True)
     output = b"".join(run(gnu, tmp_path, args, names) for args, _ in FORMATS)
-    manifest = Manifest.parse(output.decode("utf-8", "surrogateescape"))
-    assert manifest.entries == tuple(e for _, mode in FORMATS for e in expected(names, mode))
-    assert len(manifest) == len(names)
+    manifest = parse_manifest(output.decode("utf-8", "surrogateescape"))
+    assert manifest == [e for _, mode in FORMATS for e in expected(names, mode)]
+    assert len(manifest) == 3 * len(names)
+    assert all(len(rows) == 3 for rows in duplicate_filenames(manifest).values())
 
 
 @pytest.mark.parametrize("index", range(3), ids=["default", "binary", "tag"])
@@ -123,14 +124,16 @@ def test_static_fixtures(index: int, tmp_path: Path) -> None:
     mode = {"default": Mode.TEXT, "-b": Mode.BINARY, "--tag": None}[fixture["format"]]
     text = bytes.fromhex(fixture["manifest_hex"]).decode("utf-8", "surrogateescape")
     names: list[str] = fixture["filenames"]
-    manifest = Manifest.parse(text)
+    manifest = parse_manifest(text)
     assert names == NAMES + NON_UTF8
-    assert manifest.entries == expected(names, mode)
-    assert dict(manifest) == {name: hashlib.sha256(content(name)).hexdigest() for name in names}
+    assert manifest == expected(names, mode)
+    assert {entry.filename: entry.digest for entry in manifest} == {
+        name: hashlib.sha256(content(name)).hexdigest() for name in names
+    }
 
     crlf = b"\r\n".join(bytes.fromhex(fixture["manifest_hex"]).split(b"\n"))
-    assert Manifest.parse(crlf.decode("utf-8", "surrogateescape")) == manifest
+    assert parse_manifest(crlf.decode("utf-8", "surrogateescape")) == manifest
 
     sample = tmp_path / "sample"
     sample.write_bytes(content(names[-1]))
-    manifest.verify(names[-1], sample)
+    assert verify_file(sample, manifest[-1].digest)
